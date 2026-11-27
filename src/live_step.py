@@ -58,70 +58,14 @@ NEXT_STATE = {
     "stage_3": None
 }
 
-
-# --------------------------------------------------
-# FEATURE EXTRACTION
-# Must be identical to the one used during training.
-# --------------------------------------------------
-
-def extract_features(image):
-    """
-    Extract color, spatial and structural features.
-
-    The training script must use this same function.
-    """
-
-    image = cv2.resize(image, (128, 128))
-
-    hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
-    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-
-    features = []
-
-    # 1. Color histogram
-    for channel in range(3):
-        hist = cv2.calcHist(
-            [hsv],
-            [channel],
-            None,
-            [16],
-            [0, 256]
-        )
-
-        hist = cv2.normalize(hist, hist).flatten()
-        features.extend(hist)
-
-    # 2. Spatial information
-    grid_size = 4
-    cell_h = 128 // grid_size
-    cell_w = 128 // grid_size
-
-    for row in range(grid_size):
-        for col in range(grid_size):
-
-            cell = gray[
-                row * cell_h:(row + 1) * cell_h,
-                col * cell_w:(col + 1) * cell_w
-            ]
-
-            features.append(float(np.mean(cell)) / 255.0)
-            features.append(float(np.std(cell)) / 255.0)
-
-    # 3. Structural information
-    edges = cv2.Canny(gray, 80, 160)
-
-    features.append(float(np.mean(edges)) / 255.0)
-
-    return np.array(features, dtype=np.float32).reshape(1, -1)
-
-
 # --------------------------------------------------
 # CAMERA
 # --------------------------------------------------
 
-def capture_image(rotate_180=False):
+def capture_image():
 
     camera = Picamera2()
+    started = False
 
     try:
         config = camera.create_still_configuration(
@@ -133,24 +77,25 @@ def capture_image(rotate_180=False):
 
         camera.configure(config)
         camera.start()
+        started = True
 
-        # Allow autofocus and exposure to settle
         time.sleep(2)
 
         image = camera.capture_array("main")
 
     finally:
-        camera.stop()
+        if started:
+            camera.stop()
         camera.close()
 
     if image is None or image.size == 0:
         raise RuntimeError("Camera returned an empty image.")
 
-    # Convert RGB to BGR for OpenCV
-    image = cv2.cvtColor(image, cv2.COLOR_RGB2BGR)
+    # Match capture_dataset.py exactly:
+    # rotate 180 degrees and do not swap color channels.
+    image = cv2.rotate(image, cv2.ROTATE_180)
 
-    if rotate_180:
-        image = cv2.rotate(image, cv2.ROTATE_180)
+    IMAGE_PATH.parent.mkdir(parents=True, exist_ok=True)
 
     if not cv2.imwrite(str(IMAGE_PATH), image):
         raise RuntimeError("Could not save captured image.")
@@ -189,7 +134,9 @@ def classify_image(model, image_path):
     X = np.asarray(X, dtype=np.float32).reshape(1, -1)
 
     prediction = model.predict(X)[0]
+
     print("MODEL PREDICTION:", prediction)
+
     return prediction
 
 # --------------------------------------------------
@@ -286,9 +233,7 @@ def main():
                 break
 
             try:
-                image_path = capture_image(
-                    rotate_180=args.rotate_180
-                )
+                image_path = capture_image()
 
                 prediction = classify_image(model, image_path)
 
