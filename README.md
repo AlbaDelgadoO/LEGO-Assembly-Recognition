@@ -28,7 +28,7 @@ We define **3 valid build stages** plus **`empty`** and **`invalid`** states (us
 ### Target Build Sequence
 To complete the assembly cleanly, states must advance in exact order from `empty`:
 
-empty -> stage_1 -> stage_2 -> stage_3
+`empty` → `stage_1` → `stage_2` → `stage_3`
 
 ### Setup & Safety Protocol
 - **Camera & Framing:** Fixed mount at roughly 20–30 cm distance providing a clear side view of the build plate against a plain white or grey background, with consistent framing, focus, and exposure.
