@@ -22,15 +22,19 @@ import cv2
 import joblib
 import numpy as np
 from picamera2 import Picamera2
+import features
 
 
 # --------------------------------------------------
 # CONFIGURATION
 # --------------------------------------------------
 
-MODEL_PATH = Path("models/lego_classifier.joblib")
-STATE_PATH = Path("models/progress_state.json")
-IMAGE_PATH = Path("live_capture.jpg")
+SRC_DIR = Path(__file__).resolve().parent
+PROJECT_ROOT = SRC_DIR.parent
+
+MODEL_PATH = PROJECT_ROOT / "models" / "trained_model.pkl"
+STATE_PATH = PROJECT_ROOT / "models" / "progress_state.json"
+IMAGE_PATH = PROJECT_ROOT / "data" / "live_capture.jpg"
 
 STATES = [
     "empty",
@@ -151,8 +155,7 @@ def capture_image(rotate_180=False):
     if not cv2.imwrite(str(IMAGE_PATH), image):
         raise RuntimeError("Could not save captured image.")
 
-    return image
-
+    return IMAGE_PATH
 
 # --------------------------------------------------
 # MODEL
@@ -181,89 +184,67 @@ def load_model():
     return model
 
 
-def classify_image(model, image):
+def classify_image(model, image_path):
+    X = features.extract_features(image_path)
+    X = np.asarray(X, dtype=np.float32).reshape(1, -1)
 
-    features = extract_features(image)
-
-    prediction = model.predict(features)[0]
-
-    if isinstance(prediction, bytes):
-        prediction = prediction.decode("utf-8")
-
-    prediction = str(prediction)
-
-    if prediction not in STATES:
-        raise ValueError(
-            f"Unknown prediction: {prediction}"
-        )
-
-    confidence = None
-
-    if hasattr(model, "predict_proba"):
-        probabilities = model.predict_proba(features)[0]
-        confidence = float(np.max(probabilities))
-
-    return prediction, confidence
-
+    prediction = model.predict(X)[0]
+    print("MODEL PREDICTION:", prediction)
+    return prediction
 
 # --------------------------------------------------
-# SEQUENCE / FINITE STATE MACHINE
+# REQUIRED SEQUENCE
 # --------------------------------------------------
 
-def load_progress():
+def check_prediction(prediction, next_index, failed):
 
-    if not STATE_PATH.exists():
-        return "empty"
-
-    try:
-        with open(STATE_PATH, "r", encoding="utf-8") as file:
-            data = json.load(file)
-
-        state = data.get("current_state", "empty")
-
-        if state not in SEQUENCE:
-            return "empty"
-
-        return state
-
-    except (OSError, json.JSONDecodeError):
-        return "empty"
-
-
-def save_progress(state):
-
-    STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
-
-    data = {
-        "current_state": state,
-        "updated_at": time.strftime("%Y-%m-%d %H:%M:%S")
-    }
-
-    with open(STATE_PATH, "w", encoding="utf-8") as file:
-        json.dump(data, file, indent=4)
-
-
-def update_sequence(current_state, prediction):
+    if failed:
+        return next_index, True
 
     if prediction == "invalid":
-        return current_state, False, "Invalid LEGO configuration!"
+        print("INVALID CONFIGURATION")
+        return next_index, True
 
-    expected = NEXT_STATE[current_state]
+    # Ignore repeated detection of the previous correct step
+    if next_index > 0 and prediction == SEQUENCE[next_index - 1]:
+        return next_index, False
 
-    # Already at the current stage
-    if prediction == current_state:
-        return current_state, True, "Current stage confirmed."
+    if next_index < len(SEQUENCE):
+        expected = SEQUENCE[next_index]
 
-    # Correct next stage
-    if prediction == expected:
-        return prediction, True, "Correct next step!"
+        if prediction == expected:
+            print(f"OK: {prediction}")
+            return next_index + 1, False
 
-    # Any other state is out of order
-    return current_state, False, (
-        f"Wrong sequence! Expected: {expected or 'assembly complete'}, "
-        f"detected: {prediction}"
-    )
+        print(f"ERROR: expected {expected}, detected {prediction}")
+        return next_index, True
 
+    return next_index, False
+
+
+def show_final_result(next_index, failed):
+
+    print("\n================================")
+    print("       FINAL SEQUENCE RESULT")
+    print("================================")
+
+    if not failed and next_index == len(SEQUENCE):
+        print("SEQUENCE COMPLETED SUCCESSFULLY!")
+        print("All LEGO assembly steps were correct.")
+    else:
+        print("SEQUENCE FAILED!")
+
+        if failed:
+            print("An incorrect state was detected.")
+        else:
+            print("The sequence was not completed.")
+
+        print(f"Steps completed: {next_index}/{len(SEQUENCE)}")
+
+        if next_index < len(SEQUENCE):
+            print(f"Missing step: {SEQUENCE[next_index]}")
+
+    print("================================")
 
 # --------------------------------------------------
 # MAIN
@@ -271,89 +252,73 @@ def update_sequence(current_state, prediction):
 
 def main():
 
-    parser = argparse.ArgumentParser(
-        description="Recognize one LEGO assembly step."
-    )
+    import argparse
 
-    parser.add_argument(
-        "--reset",
-        action="store_true",
-        help="Reset assembly progress to empty."
-    )
+    parser = argparse.ArgumentParser()
 
     parser.add_argument(
         "--rotate-180",
-        action="store_true",
-        help="Rotate the camera image by 180 degrees."
+        action="store_true"
     )
 
     args = parser.parse_args()
 
-    STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
-
-    if args.reset:
-        save_progress("empty")
-        print("Assembly progress reset to EMPTY.")
-        return 0
-
-    start_time = time.perf_counter()
-
     try:
-        print("\n--- LEGO ASSEMBLY RECOGNITION ---")
-
-        # 1. Load trained model
+        print("Loading trained model...")
         model = load_model()
 
-        # 2. Load previous assembly state
-        current_state = load_progress()
+        print("\nLEGO ASSEMBLY RECOGNITION")
+        print("Required sequence:")
+        print("empty -> stage1 -> stage2 -> stage3")
+        print("invalid = sequence failure")
+        print("\nPress ENTER to capture and predict.")
+        print("Type q + ENTER to finish and check the result.")
 
-        print(f"Previous state: {current_state}")
+        # Start a new sequence
+        next_index = 0
+        failed = False
 
-        # 3. Capture image
-        print("Capturing image...")
-        image = capture_image(args.rotate_180)
+        while True:
 
-        # 4. Classify
-        print("Classifying LEGO assembly...")
-        prediction, confidence = classify_image(model, image)
+            command = input("\nPress ENTER to capture or q to finish: ").strip().lower()
 
-        # 5. Update sequence
-        new_state, valid, message = update_sequence(
-            current_state,
-            prediction
-        )
+            if command == "q":
+                break
 
-        if valid:
-            save_progress(new_state)
+            try:
+                image_path = capture_image(
+                    rotate_180=args.rotate_180
+                )
 
-        # 6. Calculate progress
-        progress = (
-            SEQUENCE.index(new_state) / (len(SEQUENCE) - 1)
-        ) * 100
+                prediction = classify_image(model, image_path)
 
-        elapsed = time.perf_counter() - start_time
+                next_index, failed = check_prediction(
+                    prediction,
+                    next_index,
+                    failed
+                )
 
-        # 7. Display results
-        print("\n--- RESULTS ---")
-        print(f"Detected state: {prediction}")
-        print(f"Current state:  {new_state}")
-        print(f"Sequence:       {message}")
-        print(f"Progress:       {progress:.0f}%")
+                # Stop immediately if the sequence fails
+                if failed:
+                    print("\nSEQUENCE FAILED!")
+                    break
 
-        if confidence is not None:
-            print(f"Confidence:     {confidence * 100:.1f}%")
+                # Stop automatically when all steps are completed
+                if next_index == len(SEQUENCE):
+                    print("\nSEQUENCE COMPLETED SUCCESSFULLY!")
+                    break
 
-        print(f"Processing time: {elapsed:.3f} seconds")
-        print(f"Image saved:     {IMAGE_PATH}")
+            except Exception as error:
+                print(f"Recognition error: {error}")
 
-        if new_state == "stage_3":
-            print("\nASSEMBLY COMPLETED SUCCESSFULLY!")
-
-        return 0
+        # Final result when user exits
+        show_final_result(next_index, failed)
 
     except Exception as error:
-        print(f"\nERROR: {error}")
+        print(f"ERROR: {error}")
         return 1
+
+    return 0
 
 
 if __name__ == "__main__":
