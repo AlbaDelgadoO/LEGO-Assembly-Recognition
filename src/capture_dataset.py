@@ -66,7 +66,7 @@ def main() -> int:
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
             filename = f"{args.prefix}_{args.label}_{timestamp}_{index + 1:03d}.jpg"
             path = destination / filename
-            bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+            bgr = rgb
             if cv2.imwrite(str(path), bgr, [cv2.IMWRITE_JPEG_QUALITY, 95]):
                 saved += 1
                 print(f"Saved ({saved}/{count}): {path}")

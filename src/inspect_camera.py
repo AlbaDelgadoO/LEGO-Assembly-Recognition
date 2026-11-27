@@ -48,7 +48,7 @@ def main() -> int:
     # Camera is mounted upside down: rotate 180 degrees before processing/saving.
     rgb = cv2.rotate(rgb, cv2.ROTATE_180)
 
-    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+    gray = cv2.cvtColor(rgb, cv2.COLOR_BGR2GRAY)
     brightness = float(np.mean(gray))
     contrast = float(np.std(gray))
     sharpness = float(cv2.Laplacian(gray, cv2.CV_64F).var())
