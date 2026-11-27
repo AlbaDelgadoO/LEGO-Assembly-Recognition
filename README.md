@@ -20,15 +20,15 @@ All data collection, feature extraction, training, and classification run locall
 We define **3 valid build stages** plus **`empty`** and **`invalid`** states (using at least 4 bricks, 2 colors, 2 levels/positions, and spatial/structural properties beyond simple color counts):
 
 1. **`empty`**: Clean build plate / workspace with no bricks placed.
-2. **`stage_1`**: Base layer placed on the build plate (e.g., two red bricks aligned at the bottom level).
-3. **`stage_2`**: Second level added above the base layer (e.g., a blue brick stacked on top of the base).
-4. **`stage_3`**: Final assembly state completed (e.g., a yellow brick placed on the upper/right position).
+2. **`stage_1`**: Base layer placed on the build plate.
+3. **`stage_2`**: Second level added above the base layer.
+4. **`stage_3`**: Final assembly state completed.
 5. **`invalid`**: Any non-target or erroneous configuration (e.g., wrong color, wrong position/level, missing/extra brick, or out-of-order placement).
 
 ### Target Build Sequence
 To complete the assembly cleanly, states must advance in exact order from `empty`:
 
-$$\text{empty} \longrightarrow \text{stage\_1} \longrightarrow \text{stage\_2} \longrightarrow \text{stage\_3}$$
+empty -> stage_1 -> stage_2 -> stage_3
 
 ### Setup & Safety Protocol
 - **Camera & Framing:** Fixed mount at roughly 20–30 cm distance providing a clear side view of the build plate against a plain white or grey background, with consistent framing, focus, and exposure.
